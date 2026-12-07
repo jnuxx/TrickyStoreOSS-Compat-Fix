@@ -227,6 +227,24 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
         private const val OWNER_ACCESS = KeyPermission.GET_INFO or KeyPermission.USE or KeyPermission.UPDATE or
             KeyPermission.DELETE or KeyPermission.GRANT
 
+        /**
+         * Validate the access vector of a keystore2 grant request.
+         *
+         * A grant is a delegation of permissions the caller already has; it is
+         * not a way to mint permissions.  In particular, AOSP never allows the
+         * GRANT bit to be granted again, and a regular app cannot manufacture
+         * privileged bits such as MANAGE_BLOB.  Keep this check next to the
+         * descriptor resolver so forged and forwarded-key paths use the same
+         * policy.
+         */
+        @Keep
+        fun isGrantRequestAllowed(uid: Int, descriptor: KeyDescriptor, requestedAccess: Int): Boolean {
+            if (requestedAccess and KeyPermission.GRANT != 0) return false
+            val resolved = resolveAuthorizedKey(uid, descriptor, AccessAction.GRANT) ?: return false
+            if (!resolved.allowed) return false
+            return (requestedAccess and resolved.accessVector) == requestedAccess
+        }
+
         @Keep
         fun resolveDesignatedAttestationKey(uid: Int, descriptor: KeyDescriptor): AuthorizedKey? =
             resolveAuthorizedKey(uid, descriptor, AccessAction.USE)?.takeIf { it.allowed }

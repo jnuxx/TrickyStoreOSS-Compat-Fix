@@ -188,15 +188,18 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
                 val keyDescriptor = data.readTypedObject(KeyDescriptor.CREATOR) ?: return@runCatching Skip
                 val granteeUid = data.readInt()
                 val accessVector = data.readInt() // KeyPermission bitmap (GET_INFO=4, USE=256, …)
-                val resolved = SecurityLevelInterceptor.resolveAuthorizedKey(
+                if (!SecurityLevelInterceptor.isGrantRequestAllowed(callingUid, keyDescriptor, accessVector)) {
+                    Logger.i(
+                        "grant: rejected uid=$callingUid alias=${keyDescriptor.alias} " +
+                            "requestedAccess=0x${accessVector.toString(16)}",
+                    )
+                    return@runCatching errorReply(ResponseCode.PERMISSION_DENIED, "Requested grant permissions not allowed")
+                }
+                val key = SecurityLevelInterceptor.resolveAuthorizedKey(
                     callingUid,
                     keyDescriptor,
                     SecurityLevelInterceptor.Companion.AccessAction.GRANT,
-                )
-                if (resolved != null && !resolved.allowed) {
-                    return@runCatching errorReply(ResponseCode.PERMISSION_DENIED, "GRANT permission not granted")
-                }
-                val key = resolved?.key
+                )?.key
                 if (key != null && SecurityLevelInterceptor.keys.containsKey(key)) {
                     return@runCatching SecurityLevelInterceptor.withKeyLock(key) {
                         if (!SecurityLevelInterceptor.keys.containsKey(key)) return@withKeyLock Skip
